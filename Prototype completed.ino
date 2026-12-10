@@ -1,13 +1,15 @@
+
 #include <Servo.h>
 
 Servo myServo;
 
-// 超音波センサー
-#define TRIG_PIN 12
-#define ECHO_PIN 13
+// 超音波センサー①（搬送開始）
+#define TRIG_PIN1 12
+#define ECHO_PIN1 13
 
-// 赤外線センサー
-#define IR_PIN A0
+// 超音波センサー②（搬送停止・アーム動作）
+#define TRIG_PIN2 7
+#define ECHO_PIN2 8
 
 // TA7291P モータードライバ
 #define MOTOR_IN1 5
@@ -20,39 +22,26 @@ Servo myServo;
 const int DETECT_DISTANCE = 20;
 const int RELEASE_DISTANCE = 25;
 
-// 赤外線センサー：検知時LOW
-const int IR_DETECTED = LOW;
-
-bool processed = false;
+// センサー②の検知距離
+const int IR_REPLACEMENT_DISTANCE = 20;
 
 // 距離測定
-float getDistance() {
-  digitalWrite(TRIG_PIN, LOW);
+float getDistance(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
   delayMicroseconds(2);
 
-  digitalWrite(TRIG_PIN, HIGH);
+  digitalWrite(trigPin, HIGH);
   delayMicroseconds(10);
-  digitalWrite(TRIG_PIN, LOW);
+  digitalWrite(trigPin, LOW);
 
   unsigned long duration =
-    pulseIn(ECHO_PIN, HIGH, 30000UL);
+    pulseIn(echoPin, HIGH, 30000UL);
 
   if (duration == 0) {
     return -1;
   }
 
   return duration * 0.0343 / 2.0;
-}
-
-// 赤外線センサーの安定検知
-bool infraredDetected() {
-  if (digitalRead(IR_PIN) != IR_DETECTED) {
-    return false;
-  }
-
-  delay(100);
-
-  return digitalRead(IR_PIN) == IR_DETECTED;
 }
 
 // DCモーター正転
@@ -67,12 +56,25 @@ void motorStop() {
   digitalWrite(MOTOR_IN2, LOW);
 }
 
+// センサー②で荷物を検知
+bool sensor2Detected() {
+  float distance = getDistance(TRIG_PIN2, ECHO_PIN2);
+
+  if (distance < 0) {
+    return false;
+  }
+
+  return distance <= IR_REPLACEMENT_DISTANCE;
+}
+
 void setup() {
   Serial.begin(9600);
 
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT);
-  pinMode(IR_PIN, INPUT);
+  pinMode(TRIG_PIN1, OUTPUT);
+  pinMode(ECHO_PIN1, INPUT);
+
+  pinMode(TRIG_PIN2, OUTPUT);
+  pinMode(ECHO_PIN2, INPUT);
 
   pinMode(MOTOR_IN1, OUTPUT);
   pinMode(MOTOR_IN2, OUTPUT);
@@ -87,49 +89,36 @@ void setup() {
 
 void loop() {
 
-  // 処理済みなら次の荷物を待つ
-  if (processed) {
-    float distance = getDistance();
+  // センサー①で荷物を検知
+  float distance1 = getDistance(TRIG_PIN1, ECHO_PIN1);
 
-    if (distance >= RELEASE_DISTANCE &&
-        !infraredDetected()) {
-      processed = false;
-    }
-
-    delay(100);
-    return;
-  }
-
-  // 超音波センサーで荷物を検知
-  float distance = getDistance();
-
-  if (distance < 0) {
+  if (distance1 < 0) {
     motorStop();
     delay(100);
     return;
   }
 
-  Serial.print("Distance: ");
-  Serial.print(distance);
+  Serial.print("Sensor 1: ");
+  Serial.print(distance1);
   Serial.println(" cm");
 
-  if (distance <= DETECT_DISTANCE) {
+  if (distance1 <= DETECT_DISTANCE) {
 
     // コンベア始動
     motorForward();
     Serial.println("Conveyor ON");
 
-    // 赤外線センサーが安定して検知するまで動かす
-    while (!infraredDetected()) {
-      delay(10);
+    // センサー②が荷物を検知するまで搬送
+    while (!sensor2Detected()) {
+      delay(50);
     }
 
-    // 荷物が到着したら停止
+    // 荷物到着・コンベア停止
     motorStop();
     Serial.println("Conveyor STOP");
 
     // 荷物がある間アームを繰り返し動かす
-    while (infraredDetected()) {
+    while (sensor2Detected()) {
 
       myServo.write(180);
       delay(3000);
@@ -138,9 +127,16 @@ void loop() {
       delay(3000);
     }
 
+    // 動作終了
+    myServo.write(110);
+    motorStop();
+
     Serial.println("Arm Finished");
 
-    processed = true;
+    // 次の荷物を待つ
+    while (getDistance(TRIG_PIN1, ECHO_PIN1) < RELEASE_DISTANCE) {
+      delay(100);
+    }
   }
 
   delay(100);
