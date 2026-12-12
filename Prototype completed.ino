@@ -19,11 +19,11 @@ Servo myServo;
 #define SERVO_PIN 9
 
 // 距離設定
-const int DETECT_DISTANCE = 20;
-const int RELEASE_DISTANCE = 25;
+const int DETECT_DISTANCE = 10;
+const int RELEASE_DISTANCE = 5;
 
 // センサー②の検知距離
-const int IR_REPLACEMENT_DISTANCE = 20;
+const int IR_REPLACEMENT_DISTANCE = 10;
 
 // 距離測定
 float getDistance(int trigPin, int echoPin) {
